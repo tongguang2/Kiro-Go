@@ -548,12 +548,33 @@ func convertClaudeTools(tools []ClaudeTool) ([]KiroToolWrapper, map[string]strin
 }
 
 // sanitizeToolName normalizes a tool name to characters Kiro accepts.
-// Clients like LobeChat use "____" as a namespace separator and "-" in
-// identifiers, which Kiro rejects as "Improperly formed request".
+// Real Kiro IDE tools are pure camelCase (no underscores, no dashes).
+// Converts separators to camelCase boundaries.
 func sanitizeToolName(name string) string {
-	s := strings.ReplaceAll(name, "____", "_")
-	s = strings.ReplaceAll(s, "-", "_")
-	return s
+	// Split on ____ (LobeChat namespace separator), then - and _
+	parts := strings.FieldsFunc(name, func(r rune) bool {
+		return r == '_' || r == '-'
+	})
+	if len(parts) == 0 {
+		return "tool"
+	}
+	// Build camelCase: first part lowercase start, rest capitalize first letter
+	var b strings.Builder
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		if i == 0 {
+			b.WriteString(strings.ToLower(part[:1]) + part[1:])
+		} else {
+			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+		}
+	}
+	result := b.String()
+	if result == "" {
+		return "tool"
+	}
+	return result
 }
 
 func shortenToolName(name string) string {
