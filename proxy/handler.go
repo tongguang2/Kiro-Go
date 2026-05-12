@@ -6,6 +6,7 @@ import (
 	"io"
 	"kiro-go/auth"
 	"kiro-go/config"
+	"kiro-go/logger"
 	"kiro-go/pool"
 	"net/http"
 	"strings"
@@ -263,7 +264,7 @@ func (h *Handler) refreshAllAccounts() {
 		if account.ExpiresAt > 0 && time.Now().Unix() > account.ExpiresAt-300 {
 			newAccessToken, newRefreshToken, newExpiresAt, err := auth.RefreshToken(account)
 			if err != nil {
-				fmt.Printf("[BackgroundRefresh] Token refresh failed for %s: %v\n", account.Email, err)
+				logger.Warnf("[BackgroundRefresh] Token refresh failed for %s: %v", account.Email, err)
 				continue
 			}
 			account.AccessToken = newAccessToken
@@ -278,12 +279,12 @@ func (h *Handler) refreshAllAccounts() {
 		// 刷新账户信息
 		info, err := RefreshAccountInfo(account)
 		if err != nil {
-			fmt.Printf("[BackgroundRefresh] Failed to refresh %s: %v\n", account.Email, err)
+			logger.Warnf("[BackgroundRefresh] Failed to refresh %s: %v", account.Email, err)
 			continue
 		}
 
 		config.UpdateAccountInfo(account.ID, *info)
-		fmt.Printf("[BackgroundRefresh] Refreshed %s: %s %.1f/%.1f\n", account.Email, info.SubscriptionType, info.UsageCurrent, info.UsageLimit)
+		logger.Infof("[BackgroundRefresh] Refreshed %s: %s %.1f/%.1f", account.Email, info.SubscriptionType, info.UsageCurrent, info.UsageLimit)
 	}
 	h.pool.Reload()
 }
@@ -316,6 +317,9 @@ func (h *Handler) validateApiKey(r *http.Request) bool {
 // ServeHTTP 路由分发
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+
+	// Debug-level request trace for fine-grained visibility
+	logger.Debugf("[HTTP] %s %s from %s", r.Method, path, r.RemoteAddr)
 
 	// CORS - 完整的头部支持
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -535,13 +539,13 @@ func (h *Handler) refreshModelsCache() {
 	for i := range accounts {
 		account := &accounts[i]
 		if err := h.ensureValidToken(account); err != nil {
-			fmt.Printf("[ModelsCache] Skip %s token refresh failed: %v\n", account.Email, err)
+			logger.Warnf("[ModelsCache] Skip %s token refresh failed: %v", account.Email, err)
 			continue
 		}
 
 		models, err := ListAvailableModels(account)
 		if err != nil {
-			fmt.Printf("[ModelsCache] Failed to refresh for %s: %v\n", account.Email, err)
+			logger.Warnf("[ModelsCache] Failed to refresh for %s: %v", account.Email, err)
 			continue
 		}
 		aggregated = mergeUniqueModels(aggregated, models)
@@ -552,7 +556,7 @@ func (h *Handler) refreshModelsCache() {
 		h.cachedModels = aggregated
 		h.modelsCacheTime = time.Now().Unix()
 		h.modelsCacheMu.Unlock()
-		fmt.Printf("[ModelsCache] Cached %d models\n", len(aggregated))
+		logger.Infof("[ModelsCache] Cached %d models", len(aggregated))
 	}
 }
 
