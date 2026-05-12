@@ -36,8 +36,8 @@ var kiroEndpoints = []kiroEndpoint{
 	},
 	{
 		URL:       "https://q.us-east-1.amazonaws.com/generateAssistantResponse",
-		Origin:    "CLI",
-		AmzTarget: "AmazonQDeveloperStreamingService.SendMessage",
+		Origin:    "AI_EDITOR", // 匹配真实 Kiro IDE 抓包：q.us-east-1 也用 AI_EDITOR
+		AmzTarget: "",          // 匹配真实 Kiro IDE 抓包：q.us-east-1 不发送 X-Amz-Target
 		Name:      "AmazonQ",
 	},
 }
@@ -100,6 +100,12 @@ type KiroPayload struct {
 	} `json:"conversationState"`
 	ProfileArn      string           `json:"profileArn,omitempty"`
 	InferenceConfig *InferenceConfig `json:"inferenceConfig,omitempty"`
+
+	// ToolNameMap maps sanitized tool names (sent to Kiro) back to the
+	// original names supplied by the client. Used to restore original names
+	// in tool_use responses so the client can match them to its tool registry.
+	// Not serialized to the Kiro API request body.
+	ToolNameMap map[string]string `json:"-"`
 }
 
 type KiroUserInputMessage struct {
@@ -203,6 +209,20 @@ func CallKiroAPI(account *config.Account, payload *KiroPayload, callback *KiroSt
 		logger.Debugf("[KiroAPI] Request payload: %s", string(payloadJSON))
 	}
 
+	// Wrap OnToolUse to restore original tool names for the client.
+	if callback != nil && callback.OnToolUse != nil && len(payload.ToolNameMap) > 0 {
+		originalOnToolUse := callback.OnToolUse
+		nameMap := payload.ToolNameMap
+		wrapped := *callback
+		wrapped.OnToolUse = func(tu KiroToolUse) {
+			if original, ok := nameMap[tu.Name]; ok {
+				tu.Name = original
+			}
+			originalOnToolUse(tu)
+		}
+		callback = &wrapped
+	}
+
 	if payload != nil && strings.TrimSpace(payload.ProfileArn) == "" {
 		if profileArn, err := ResolveProfileArn(account); err == nil {
 			payload.ProfileArn = profileArn
@@ -238,7 +258,9 @@ func CallKiroAPI(account *config.Account, payload *KiroPayload, callback *KiroSt
 
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "*/*")
-		req.Header.Set("X-Amz-Target", ep.AmzTarget)
+		if ep.AmzTarget != "" {
+			req.Header.Set("X-Amz-Target", ep.AmzTarget)
+		}
 		applyKiroBaseHeaders(req, account, headerValues)
 		req.Header.Set("x-amzn-kiro-agent-mode", "vibe")
 		req.Header.Set("x-amzn-codewhisperer-optout", "true")

@@ -244,10 +244,11 @@ func ClaudeToKiro(req *ClaudeRequest, thinking bool) *KiroPayload {
 	}
 
 	// 转换工具
-	kiroTools := convertClaudeTools(req.Tools)
+	kiroTools, toolNameMap := convertClaudeTools(req.Tools)
 
 	// 构建 payload
 	payload := &KiroPayload{}
+	payload.ToolNameMap = toolNameMap
 	payload.ConversationState.ChatTriggerType = "MANUAL"
 	payload.ConversationState.ConversationID = buildConversationID(modelID, systemPrompt, firstClaudeConversationAnchor(req.Messages))
 	payload.ConversationState.CurrentMessage.UserInputMessage = KiroUserInputMessage{
@@ -519,28 +520,38 @@ func extractClaudeAssistantContent(content interface{}) (string, []KiroToolUse) 
 	return text, toolUses
 }
 
-func convertClaudeTools(tools []ClaudeTool) []KiroToolWrapper {
+func convertClaudeTools(tools []ClaudeTool) ([]KiroToolWrapper, map[string]string) {
 	if len(tools) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	var result []KiroToolWrapper
+	result := make([]KiroToolWrapper, 0, len(tools))
+	nameMap := make(map[string]string)
 	for _, tool := range tools {
-		// 过滤
-		if strings.Contains(tool.Name, "____") {
-			continue
-		}
 		desc := tool.Description
 		if len(desc) > maxToolDescLen {
 			desc = desc[:maxToolDescLen] + "..."
 		}
+		sanitized := shortenToolName(sanitizeToolName(tool.Name))
+		if sanitized != tool.Name {
+			nameMap[sanitized] = tool.Name
+		}
 		w := KiroToolWrapper{}
-		w.ToolSpecification.Name = shortenToolName(tool.Name)
+		w.ToolSpecification.Name = sanitized
 		w.ToolSpecification.Description = desc
 		w.ToolSpecification.InputSchema = InputSchema{JSON: tool.InputSchema}
 		result = append(result, w)
 	}
-	return result
+	return result, nameMap
+}
+
+// sanitizeToolName normalizes a tool name to characters Kiro accepts.
+// Clients like LobeChat use "____" as a namespace separator and "-" in
+// identifiers, which Kiro rejects as "Improperly formed request".
+func sanitizeToolName(name string) string {
+	s := strings.ReplaceAll(name, "____", "_")
+	s = strings.ReplaceAll(s, "-", "_")
+	return s
 }
 
 func shortenToolName(name string) string {
