@@ -541,10 +541,23 @@ func convertClaudeTools(tools []ClaudeTool) ([]KiroToolWrapper, map[string]strin
 		w := KiroToolWrapper{}
 		w.ToolSpecification.Name = sanitized
 		w.ToolSpecification.Description = desc
-		w.ToolSpecification.InputSchema = InputSchema{JSON: tool.InputSchema}
+		w.ToolSpecification.InputSchema = InputSchema{JSON: ensureObjectSchema(tool.InputSchema)}
 		result = append(result, w)
 	}
 	return result, nameMap
+}
+
+// ensureObjectSchema ensures the JSON schema has "type": "object" at the top level.
+// Kiro API rejects tool schemas without this field.
+func ensureObjectSchema(schema interface{}) interface{} {
+	m, ok := schema.(map[string]interface{})
+	if !ok {
+		return map[string]interface{}{"type": "object"}
+	}
+	if _, hasType := m["type"]; !hasType {
+		m["type"] = "object"
+	}
+	return m
 }
 
 // sanitizeToolName normalizes a tool name to characters Kiro accepts.
