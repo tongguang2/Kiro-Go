@@ -547,17 +547,62 @@ func convertClaudeTools(tools []ClaudeTool) ([]KiroToolWrapper, map[string]strin
 	return result, nameMap
 }
 
-// ensureObjectSchema ensures the JSON schema has "type": "object" at the top level.
-// Kiro API rejects tool schemas without this field.
+// ensureObjectSchema ensures the JSON schema has "type": "object" at the top level
+// and removes invalid null values from "required" fields (recursively).
+// Kiro API rejects tool schemas with "required": null.
 func ensureObjectSchema(schema interface{}) interface{} {
 	m, ok := schema.(map[string]interface{})
 	if !ok {
 		return map[string]interface{}{"type": "object"}
 	}
+	cleanSchema(m)
 	if _, hasType := m["type"]; !hasType {
 		m["type"] = "object"
 	}
 	return m
+}
+
+// cleanSchema recursively removes or fixes invalid "required": null entries
+// in a JSON Schema tree.
+func cleanSchema(m map[string]interface{}) {
+	// Fix "required" field: must be array or absent
+	if req, exists := m["required"]; exists {
+		if req == nil {
+			delete(m, "required")
+		} else if arr, ok := req.([]interface{}); ok && len(arr) == 0 {
+			delete(m, "required")
+		}
+	}
+
+	// Recurse into "properties"
+	if props, ok := m["properties"].(map[string]interface{}); ok {
+		for _, v := range props {
+			if sub, ok := v.(map[string]interface{}); ok {
+				cleanSchema(sub)
+			}
+		}
+	}
+
+	// Recurse into "items"
+	if items, ok := m["items"].(map[string]interface{}); ok {
+		cleanSchema(items)
+	}
+
+	// Recurse into nested object schemas (e.g., additionalProperties, allOf, oneOf, anyOf)
+	for _, key := range []string{"additionalProperties"} {
+		if sub, ok := m[key].(map[string]interface{}); ok {
+			cleanSchema(sub)
+		}
+	}
+	for _, key := range []string{"allOf", "oneOf", "anyOf"} {
+		if arr, ok := m[key].([]interface{}); ok {
+			for _, item := range arr {
+				if sub, ok := item.(map[string]interface{}); ok {
+					cleanSchema(sub)
+				}
+			}
+		}
+	}
 }
 
 // sanitizeToolName normalizes a tool name to characters Kiro accepts.
