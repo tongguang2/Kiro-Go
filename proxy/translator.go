@@ -524,16 +524,21 @@ func convertClaudeTools(tools []ClaudeTool) []KiroToolWrapper {
 		return nil
 	}
 
-	result := make([]KiroToolWrapper, len(tools))
-	for i, tool := range tools {
+	var result []KiroToolWrapper
+	for _, tool := range tools {
+		// 过滤
+		if strings.Contains(tool.Name, "____") {
+			continue
+		}
 		desc := tool.Description
 		if len(desc) > maxToolDescLen {
 			desc = desc[:maxToolDescLen] + "..."
 		}
-		result[i] = KiroToolWrapper{}
-		result[i].ToolSpecification.Name = shortenToolName(tool.Name)
-		result[i].ToolSpecification.Description = desc
-		result[i].ToolSpecification.InputSchema = InputSchema{JSON: tool.InputSchema}
+		w := KiroToolWrapper{}
+		w.ToolSpecification.Name = shortenToolName(tool.Name)
+		w.ToolSpecification.Description = desc
+		w.ToolSpecification.InputSchema = InputSchema{JSON: tool.InputSchema}
+		result = append(result, w)
 	}
 	return result
 }
